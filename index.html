@@ -1,0 +1,366 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vibe6 Leave Tracker - HR</title>
+<style>
+  :root { --navy:#17365D; --red:#FFC7CE; --redt:#9C0006; --amber:#FFEB9C; --green:#C6EFCE; --line:#d9d9d9; }
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, Segoe UI, Arial, sans-serif; margin:0; background:#f5f7fa; color:#222; }
+  header { background:var(--navy); color:#fff; padding:12px 20px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; }
+  header h1 { margin:0; font-size:18px; }
+  nav button { background:transparent; border:1px solid #fff6; margin-left:4px; }
+  nav button.on { background:#fff; color:var(--navy); }
+  main { padding:16px 20px; max-width:1200px; margin:0 auto; }
+  section { background:#fff; border:1px solid var(--line); border-radius:8px; padding:14px 16px; margin-bottom:16px; }
+  h2 { margin:0 0 10px; font-size:16px; color:var(--navy); }
+  label { display:block; font-size:12px; color:#555; margin:8px 0 3px; }
+  input, select { width:100%; padding:7px; border:1px solid #bbb; border-radius:6px; font-size:14px; }
+  .row { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:10px; }
+  button { background:var(--navy); color:#fff; border:0; border-radius:6px; padding:7px 12px; font-size:13px; cursor:pointer; margin-top:8px; }
+  button.secondary { background:#6c7a89; }
+  button.danger { background:#b00020; }
+  button.small { padding:3px 8px; margin:0 2px; font-size:12px; }
+  .msg { margin-top:8px; font-size:13px; min-height:1em; }
+  .ok { color:#1e7b34; } .bad { color:#b00020; }
+  .table-wrap { overflow:auto; max-height:70vh; }
+  table { border-collapse:collapse; width:100%; font-size:13px; }
+  th, td { border:1px solid var(--line); padding:5px 8px; text-align:center; white-space:nowrap; }
+  th { background:#eef2f7; color:var(--navy); position:sticky; top:0; }
+  td.l, th.l { text-align:left; }
+  .lop { background:var(--red); color:var(--redt); font-weight:bold; }
+  .full { background:var(--amber); }
+  .carry { background:var(--green); }
+  .small-t { font-size:12px; color:#666; }
+  .hidden { display:none; }
+  .bar { display:flex; gap:8px; align-items:end; flex-wrap:wrap; }
+  .bar > div { min-width:140px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Vibe6 Digital LLP - Leave Tracker (HR)</h1>
+  <nav id="nav" class="hidden">
+    <button data-tab="dash" class="on" onclick="tab('dash')">Dashboard</button>
+    <button data-tab="leaves" onclick="tab('leaves')">Leaves</button>
+    <button data-tab="emps" onclick="tab('emps')">Employees</button>
+    <button data-tab="open" onclick="tab('open')">Opening 2026</button>
+    <button data-tab="log" onclick="tab('log')">Change log</button>
+    <button data-tab="setup" onclick="tab('setup')">Connection</button>
+  </nav>
+</header>
+<main>
+
+<section id="setup">
+  <h2>Connection</h2>
+  <div class="row">
+    <div><label>Google Sheet link</label><input id="sheetLink" placeholder="https://docs.google.com/spreadsheets/d/.../edit"></div>
+    <div><label>Web app URL (ends in /exec)</label><input id="apiUrl"></div>
+    <div><label>HR PIN</label><input id="pin" type="password"></div>
+  </div>
+  <button onclick="saveAndTest()">Save and connect</button>
+  <button class="secondary" onclick="forget()">Forget settings</button>
+  <div id="setupMsg" class="msg"></div>
+</section>
+
+<section id="dash" class="hidden">
+  <h2 id="dashTitle">Dashboard</h2>
+  <div class="small-t">
+    <span class="lop">LOP - over balance</span> &nbsp;
+    <span class="full">Quarter fully used</span> &nbsp;
+    <span class="carry">Balance carried forward</span>
+    <button class="secondary small" onclick="loadAll()">Refresh</button>
+  </div>
+  <div id="checkMsg" class="msg small-t"></div>
+  <div class="table-wrap"><table id="dashTable"></table></div>
+  <p class="small-t">3 per quarter from the confirmation quarter. Unused leave carries forward within the year only. "Unused at 31 Dec" is for HR to decide. This tool does not pay anything.</p>
+</section>
+
+<section id="leaves" class="hidden">
+  <h2>Leaves</h2>
+  <div class="row">
+    <div><label>Date</label><input id="ldate" type="date"></div>
+    <div><label>Employee</label><select id="lemp"></select></div>
+    <div><label>Type</label><select id="ltype"><option value="L">L - full day</option><option value="HF">HF - half day</option></select></div>
+    <div><label>Note</label><input id="lnote"></div>
+  </div>
+  <input type="hidden" id="lrow">
+  <button id="lsave" onclick="saveLeave()">Add leave</button>
+  <button class="secondary" onclick="clearLeave()">Clear form</button>
+  <div id="leaveMsg" class="msg"></div>
+
+  <div class="bar" style="margin-top:14px">
+    <div><label>Filter: employee</label><select id="fEmp" onchange="renderLeaves()"></select></div>
+    <div><label>From</label><input id="fFrom" type="date" onchange="renderLeaves()"></div>
+    <div><label>To</label><input id="fTo" type="date" onchange="renderLeaves()"></div>
+    <div><button class="secondary" onclick="clearFilter()">Clear filter</button></div>
+  </div>
+  <div class="table-wrap" style="margin-top:8px"><table id="leaveTable"></table></div>
+</section>
+
+<section id="emps" class="hidden">
+  <h2>Employees</h2>
+  <div class="row">
+    <div><label>Full name</label><input id="ename"></div>
+    <div><label>Confirmation date (end of probation)</label><input id="econf" type="date"></div>
+    <div><label>Notes (DOJ etc.)</label><input id="enotes"></div>
+  </div>
+  <input type="hidden" id="erow">
+  <button id="esave" onclick="saveEmp()">Add employee</button>
+  <button class="secondary" onclick="clearEmp()">Clear form</button>
+  <div id="empMsg" class="msg"></div>
+  <div class="table-wrap" style="margin-top:8px"><table id="empTable"></table></div>
+  <p class="small-t">Renaming an employee also renames their leave rows and opening tallies. An employee with leave rows cannot be deleted until those rows are removed.</p>
+</section>
+
+<section id="open" class="hidden">
+  <h2>Opening 2026 (quarter totals before the dated entries)</h2>
+  <div class="row">
+    <div><label>Employee</label><select id="oemp"></select></div>
+    <div><label>Q1 used</label><input id="oq1" type="number" step="0.5" min="0"></div>
+    <div><label>Q2 used</label><input id="oq2" type="number" step="0.5" min="0"></div>
+    <div><label>Q3 used</label><input id="oq3" type="number" step="0.5" min="0"></div>
+    <div><label>Q4 used</label><input id="oq4" type="number" step="0.5" min="0"></div>
+    <div><label>Source / note</label><input id="onote"></div>
+  </div>
+  <button onclick="saveOpen()">Save opening</button>
+  <div id="openMsg" class="msg"></div>
+  <div class="table-wrap" style="margin-top:8px"><table id="openTable"></table></div>
+</section>
+
+<section id="log" class="hidden">
+  <h2>Change log (every add, edit and delete)</h2>
+  <button class="secondary small" onclick="loadLog()">Refresh</button>
+  <div class="table-wrap"><table id="logTable"></table></div>
+</section>
+
+</main>
+<script>
+  var KEY = 'vibe6LeaveTracker';
+  var cfg = JSON.parse(localStorage.getItem(KEY) || '{}');
+  var D = { employees: [], leaves: [], emps: [], opening: [], dash: null };
+  var TABS = ['dash', 'leaves', 'emps', 'open', 'log', 'setup'];
+
+  function $(id) { return document.getElementById(id); }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
+  function show(id, text, cls) { $(id).textContent = text; $(id).className = 'msg ' + (cls || ''); }
+  function sheetIdFrom(link) { var m = /\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/.exec(link || ''); return m ? m[1] : ''; }
+
+  function api(params, body) {
+    var common = { pin: cfg.pin, sheetId: sheetIdFrom(cfg.sheetLink) };
+    if (body) {
+      Object.assign(body, common);
+      return fetch(cfg.apiUrl, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify(body) }).then(function (r) { return r.json(); });
+    }
+    var q = new URLSearchParams(Object.assign({}, common, params)).toString();
+    return fetch(cfg.apiUrl + '?' + q).then(function (r) { return r.json(); });
+  }
+
+  function tab(name) {
+    TABS.forEach(function (t) { $(t).classList.toggle('hidden', t !== name); });
+    document.querySelectorAll('nav button').forEach(function (b) { b.classList.toggle('on', b.dataset.tab === name); });
+    if (name === 'log') loadLog();
+  }
+
+  function saveAndTest() {
+    var link = $('sheetLink').value.trim();
+    cfg = { sheetLink: link, apiUrl: $('apiUrl').value.trim(), pin: $('pin').value };
+    if (!sheetIdFrom(link)) { show('setupMsg', 'That is not a Google Sheet link. Paste it from the address bar.', 'bad'); return; }
+    if (!cfg.apiUrl) { show('setupMsg', 'Paste the Web app URL.', 'bad'); return; }
+    localStorage.setItem(KEY, JSON.stringify(cfg));
+    show('setupMsg', 'Connecting...', '');
+    api({ action: 'ping' }).then(function (r) {
+      if (!r.ok) { show('setupMsg', r.error, 'bad'); return; }
+      show('setupMsg', 'Connected to sheet: ' + r.sheet, 'ok');
+      $('nav').classList.remove('hidden');
+      tab('dash');
+      loadAll();
+    }).catch(function (e) { show('setupMsg', 'Could not reach the Web app: ' + e, 'bad'); });
+  }
+  function forget() {
+    localStorage.removeItem(KEY); cfg = {};
+    $('sheetLink').value = ''; $('apiUrl').value = ''; $('pin').value = '';
+    show('setupMsg', 'Settings cleared.', '');
+  }
+
+  function loadAll() {
+    return Promise.all([api({ action: 'dashboard' }), api({ action: 'listLeaves' }),
+                        api({ action: 'listEmployees' }), api({ action: 'listOpening' })]).then(function (r) {
+      var bad = r.filter(function (x) { return !x.ok; })[0];
+      if (bad) { show('checkMsg', bad.error, 'bad'); return; }
+      D.dash = r[0]; D.employees = r[0].employees;
+      D.leaves = r[1].leaves; D.emps = r[2].employees; D.opening = r[3].opening;
+      renderDash(); renderEmployeeSelects(); renderLeaves(); renderEmps(); renderOpening();
+    }).catch(function (e) { show('checkMsg', 'Could not load: ' + e, 'bad'); });
+  }
+
+  function renderEmployeeSelects() {
+    var opts = D.employees.map(function (n) { return '<option>' + esc(n) + '</option>'; }).join('');
+    var prevF = $('fEmp').value, prevO = $('oemp').value;
+    $('lemp').innerHTML = opts;
+    $('oemp').innerHTML = opts;
+    $('fEmp').innerHTML = '<option value="">All employees</option>' + opts;
+    $('fEmp').value = prevF; $('oemp').value = prevO;
+  }
+
+  function renderDash() {
+    var r = D.dash, credit = r.credit || 3;
+    $('dashTitle').textContent = r.title;
+    var head = '<tr><th rowspan="2" class="l">Employee</th><th colspan="3">Q1 Jan-Mar</th><th colspan="3">Q2 Apr-Jun</th>' +
+      '<th colspan="3">Q3 Jul-Sep</th><th colspan="3">Q4 Oct-Dec</th><th colspan="3">Year</th></tr><tr>' +
+      ['Used','Carry fwd','LOP','Used','Carry fwd','LOP','Used','Carry fwd','LOP','Used','Carry fwd','LOP','Total used','Total LOP','Unused 31 Dec']
+        .map(function (h) { return '<th>' + h + '</th>'; }).join('') + '</tr>';
+    var body = r.rows.map(function (row) {
+      var tds = row.map(function (v, i) {
+        if (i === 0) return '<td class="l">' + esc(v) + '</td>';
+        var idx = i - 1, n = Number(v), cls = '';
+        if ([2,5,8,11,13].indexOf(idx) >= 0 && n > 0) cls = 'lop';
+        else if ([0,3,6,9].indexOf(idx) >= 0 && v !== '' && n >= credit && Number(row[idx + 2]) === 0) cls = 'full';
+        else if ([1,4,7,10,14].indexOf(idx) >= 0 && n > 0) cls = 'carry';
+        return '<td class="' + cls + '">' + esc(v) + '</td>';
+      }).join('');
+      return '<tr>' + tds + '</tr>';
+    }).join('');
+    $('dashTable').innerHTML = '<thead>' + head + '</thead><tbody>' + body + '</tbody>';
+    var u = r.checkUnknownNames;
+    show('checkMsg', u > 0 ? 'Warning: ' + u + ' leave row(s) have a name not in Employees. Fix in Leaves.' : 'All leave rows match an employee.', u > 0 ? 'bad' : 'ok');
+  }
+
+  function clearFilter() { $('fEmp').value = ''; $('fFrom').value = ''; $('fTo').value = ''; renderLeaves(); }
+
+  function renderLeaves() {
+    var emp = $('fEmp').value, from = $('fFrom').value, to = $('fTo').value;
+    var rows = D.leaves.filter(function (l) {
+      return (!emp || l.employee === emp) && (!from || l.date >= from) && (!to || l.date <= to);
+    }).sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : a.row - b.row; });
+    var head = '<tr><th>Date</th><th class="l">Employee</th><th>Type</th><th>Days</th><th>Quarter</th><th class="l">Note</th><th>Actions</th></tr>';
+    var body = rows.map(function (l) {
+      return '<tr><td>' + esc(l.date) + '</td><td class="l">' + esc(l.employee) + '</td><td>' + esc(l.type) + '</td><td>' + esc(l.days) +
+        '</td><td>' + esc(l.quarter) + '</td><td class="l">' + esc(l.note) + '</td><td>' +
+        '<button class="small" onclick="editLeave(' + l.row + ')">Edit</button>' +
+        '<button class="small danger" onclick="deleteLeave(' + l.row + ')">Delete</button></td></tr>';
+    }).join('');
+    $('leaveTable').innerHTML = '<thead>' + head + '</thead><tbody>' +
+      (body || '<tr><td colspan="7">No leave rows match.</td></tr>') + '</tbody>';
+  }
+
+  function editLeave(row) {
+    var l = D.leaves.filter(function (x) { return x.row === row; })[0];
+    if (!l) return;
+    $('lrow').value = row; $('ldate').value = l.date; $('lemp').value = l.employee;
+    $('ltype').value = l.type; $('lnote').value = l.note;
+    $('lsave').textContent = 'Save changes (row ' + row + ')';
+    show('leaveMsg', 'Editing row ' + row + '. Save, or Clear form to stop.', '');
+    tab('leaves');
+  }
+  function clearLeave() {
+    $('lrow').value = ''; $('ldate').value = ''; $('lnote').value = '';
+    $('lsave').textContent = 'Add leave'; show('leaveMsg', '', '');
+  }
+  function saveLeave() {
+    var row = $('lrow').value;
+    var body = { action: row ? 'updateLeave' : 'addLeave', row: row, date: $('ldate').value,
+                 employee: $('lemp').value, type: $('ltype').value, note: $('lnote').value };
+    if (!body.date) { show('leaveMsg', 'Pick a date.', 'bad'); return; }
+    show('leaveMsg', 'Saving...', '');
+    api({}, body).then(function (r) {
+      if (!r.ok) { show('leaveMsg', r.error, 'bad'); return; }
+      show('leaveMsg', 'Saved (row ' + r.row + ').', 'ok');
+      clearLeave(); loadAll();
+    }).catch(function (e) { show('leaveMsg', 'Could not save: ' + e, 'bad'); });
+  }
+  function deleteLeave(row) {
+    if (!confirm('Delete leave row ' + row + '? It is recorded in the change log.')) return;
+    api({}, { action: 'deleteLeave', row: row }).then(function (r) {
+      if (!r.ok) { show('leaveMsg', r.error, 'bad'); return; }
+      show('leaveMsg', 'Deleted row ' + row + '.', 'ok'); loadAll();
+    }).catch(function (e) { show('leaveMsg', 'Could not delete: ' + e, 'bad'); });
+  }
+
+  function renderEmps() {
+    var head = '<tr><th class="l">Employee</th><th>Confirmation date</th><th class="l">Notes</th><th>Actions</th></tr>';
+    var body = D.emps.map(function (e) {
+      return '<tr><td class="l">' + esc(e.name) + '</td><td>' + esc(e.confirmDate) + '</td><td class="l">' + esc(e.notes) +
+        '</td><td><button class="small" onclick="editEmp(' + e.row + ')">Edit</button>' +
+        '<button class="small danger" onclick="deleteEmp(' + e.row + ')">Delete</button></td></tr>';
+    }).join('');
+    $('empTable').innerHTML = '<thead>' + head + '</thead><tbody>' + body + '</tbody>';
+  }
+  function editEmp(row) {
+    var e = D.emps.filter(function (x) { return x.row === row; })[0];
+    if (!e) return;
+    $('erow').value = row; $('ename').value = e.name; $('econf').value = e.confirmDate; $('enotes').value = e.notes;
+    $('esave').textContent = 'Save changes (row ' + row + ')';
+    show('empMsg', 'Editing row ' + row + '.', '');
+  }
+  function clearEmp() {
+    $('erow').value = ''; $('ename').value = ''; $('econf').value = ''; $('enotes').value = '';
+    $('esave').textContent = 'Add employee'; show('empMsg', '', '');
+  }
+  function saveEmp() {
+    var row = $('erow').value;
+    var body = { action: row ? 'updateEmployee' : 'addEmployee', row: row, name: $('ename').value.trim(),
+                 confirmDate: $('econf').value, notes: $('enotes').value };
+    if (!body.name) { show('empMsg', 'Type the name.', 'bad'); return; }
+    show('empMsg', 'Saving...', '');
+    api({}, body).then(function (r) {
+      if (!r.ok) { show('empMsg', r.error, 'bad'); return; }
+      show('empMsg', 'Saved' + (r.renamedRows ? ' (renamed in ' + r.renamedRows + ' rows)' : '') + '.', 'ok');
+      clearEmp(); loadAll();
+    }).catch(function (e) { show('empMsg', 'Could not save: ' + e, 'bad'); });
+  }
+  function deleteEmp(row) {
+    if (!confirm('Delete this employee? Allowed only if they have no leave rows.')) return;
+    api({}, { action: 'deleteEmployee', row: row }).then(function (r) {
+      if (!r.ok) { show('empMsg', r.error, 'bad'); return; }
+      show('empMsg', 'Deleted.', 'ok'); loadAll();
+    }).catch(function (e) { show('empMsg', 'Could not delete: ' + e, 'bad'); });
+  }
+
+  function renderOpening() {
+    var head = '<tr><th class="l">Employee</th><th>Q1 used</th><th>Q2 used</th><th>Q3 used</th><th>Q4 used</th><th class="l">Source</th><th>Actions</th></tr>';
+    var body = D.opening.map(function (o) {
+      return '<tr><td class="l">' + esc(o.name) + '</td><td>' + o.q1 + '</td><td>' + o.q2 + '</td><td>' + o.q3 +
+        '</td><td>' + o.q4 + '</td><td class="l">' + esc(o.note) + '</td><td>' +
+        '<button class="small" onclick="editOpen(this.dataset.n)" data-n="' + esc(o.name) + '">Edit</button></td></tr>';
+    }).join('');
+    $('openTable').innerHTML = '<thead>' + head + '</thead><tbody>' + body + '</tbody>';
+  }
+  function editOpen(name) {
+    var o = D.opening.filter(function (x) { return x.name === name; })[0];
+    $('oemp').value = name;
+    $('oq1').value = o ? o.q1 : 0; $('oq2').value = o ? o.q2 : 0;
+    $('oq3').value = o ? o.q3 : 0; $('oq4').value = o ? o.q4 : 0;
+    $('onote').value = o ? o.note : '';
+  }
+  function saveOpen() {
+    var body = { action: 'saveOpening', name: $('oemp').value, q1: $('oq1').value, q2: $('oq2').value,
+                 q3: $('oq3').value, q4: $('oq4').value, note: $('onote').value };
+    show('openMsg', 'Saving...', '');
+    api({}, body).then(function (r) {
+      if (!r.ok) { show('openMsg', r.error, 'bad'); return; }
+      show('openMsg', 'Saved.', 'ok'); loadAll();
+    }).catch(function (e) { show('openMsg', 'Could not save: ' + e, 'bad'); });
+  }
+
+  function loadLog() {
+    api({ action: 'listAudit' }).then(function (r) {
+      if (!r.ok) { $('logTable').innerHTML = '<tr><td>' + esc(r.error) + '</td></tr>'; return; }
+      var head = '<tr><th>When</th><th>Action</th><th class="l">Detail</th></tr>';
+      var body = r.log.map(function (x) {
+        return '<tr><td>' + esc(x.when) + '</td><td>' + esc(x.action) + '</td><td class="l">' + esc(x.detail) + '</td></tr>';
+      }).join('');
+      $('logTable').innerHTML = '<thead>' + head + '</thead><tbody>' +
+        (body || '<tr><td colspan="3">No changes yet.</td></tr>') + '</tbody>';
+    });
+  }
+
+  $('sheetLink').value = cfg.sheetLink || '';
+  $('apiUrl').value = cfg.apiUrl || '';
+  $('pin').value = cfg.pin || '';
+  if (cfg.apiUrl && cfg.pin) saveAndTest();
+</script>
+</body>
+</html>
